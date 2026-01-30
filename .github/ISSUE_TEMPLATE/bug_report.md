@@ -16,6 +16,7 @@ Steps to reproduce the behavior:
 2. Click on '....'
 3. Scroll down to '....'
 4. See error
+5. Show logging when error occurred
 
 **Expected behavior**
 A clear and concise description of what you expected to happen.
@@ -25,3 +26,6 @@ If applicable, add screenshots to help explain your problem.
 
 **Heatpump model**
 Add heatpump model here.
+
+**Esphome version**
+Add esphome version here.

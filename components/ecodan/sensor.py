@@ -18,6 +18,7 @@ from esphome.const import (
     UNIT_HERTZ,
     UNIT_REVOLUTIONS_PER_MINUTE,
     UNIT_HOUR,
+    UNIT_WATT,
     UNIT_KILOWATT,
     UNIT_KILOWATT_HOURS,
 )
@@ -294,19 +295,15 @@ CONFIG_SCHEMA = cv.Schema(
         cv.Optional("refrigerant_error_code"): sensor.sensor_schema(
             entity_category=ENTITY_CATEGORY_DIAGNOSTIC,
         ),
-        cv.Optional("status_heating_cooling"): sensor.sensor_schema(
-            entity_category=ENTITY_CATEGORY_NONE,
-            icon="mdi:thermostat",
-        ),
-        cv.Optional("status_heating_cooling_z2"): sensor.sensor_schema(
-            entity_category=ENTITY_CATEGORY_NONE,
-            icon="mdi:thermostat",
-        ),    
         cv.Optional("status_mixing_valve"): sensor.sensor_schema(
             icon="mdi:valve",
             state_class=ENTITY_CATEGORY_NONE,
         ), 
         cv.Optional("mixing_valve_step"): sensor.sensor_schema(
+            icon="mdi:valve",
+            state_class=STATE_CLASS_MEASUREMENT
+        ),
+        cv.Optional("mixing_valve_step_z1"): sensor.sensor_schema(
             icon="mdi:valve",
             state_class=STATE_CLASS_MEASUREMENT
         ),
@@ -381,6 +378,19 @@ CONFIG_SCHEMA = cv.Schema(
             device_class=DEVICE_CLASS_FREQUENCY,
             state_class=STATE_CLASS_MEASUREMENT,
         ),
+        cv.Optional("pump_speed"): sensor.sensor_schema(
+            icon="mdi:gauge",
+            state_class=STATE_CLASS_MEASUREMENT
+        ),
+        cv.Optional("pump_feedback"): sensor.sensor_schema(
+            icon="mdi:meter-electric",
+            accuracy_decimals=0,
+            unit_of_measurement=UNIT_WATT,
+            device_class=DEVICE_CLASS_POWER,
+            state_class=STATE_CLASS_MEASUREMENT,
+        ),
+        cv.Optional("operation_mode"): sensor.sensor_schema(
+        ),
     }
 ).extend(cv.COMPONENT_SCHEMA)
 
@@ -395,4 +405,4 @@ async def to_code(config):
             sens = await sensor.new_sensor(conf)
             cg.add(hp.register_sensor(sens, key))
             if key in ["compressor_starts", "discharge_temp", "ou_liquid_pipe_temp", "ou_two_phase_pipe_temp", "fan_speed"]:
-                cg.add(hp.enable_request_codes())
+                cg.add(hp.enable_request_code_sensors())

@@ -15,12 +15,14 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix: 
-        lang: [en, nl, es, fr, it]
-        board: [esp32s3, esp32s3-proxy2]
+        lang: [ "en", "nl", "es", "fr", "it", "de", "fi", "sv", "no", "pl", "da"]
+        board: [asgard, esp32s3, esp32s3-proxy2]
         zone: [z1, z2]
     steps:
       - name: Checkout source code
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - name: Create dummy wifi credentials
         run: |
           echo "wifi_ssid: dummy" > secrets.yaml
@@ -32,7 +34,7 @@ jobs:
         run: |
           sed "s/esp32s3.yaml,/${{ matrix.board }}.yaml,/g; \
               s/ecodan-labels-en.yaml,/ecodan-labels-${{ matrix.lang }}.yaml,/g; \
-              s/#confs\\/esp32s3-led.yaml/confs\/esp32s3-led.yaml/g" ecodan-esphome.yaml > build.yaml
+              s/confs\\/wifi.yaml/confs\/wifi-ota.yaml/g" ecodan-esphome.yaml > build.yaml
           sed "s/manifest/$MANIFEST/g; s/VERSION/$PREFIX/g" confs/ota.yaml > ota.yaml
           echo "<<: !include ota.yaml" >> build.yaml
 
@@ -40,7 +42,8 @@ jobs:
         name: adjust build.yaml for 2 zones
         run: |
           cat build.yaml
-          sed -i "s/#confs\\/zone2.yaml/confs\/zone2.yaml/g" build.yaml
+          sed -i "s/#confs\\/zone2.yaml/confs\/zone2.yaml/g; \
+              s/#confs\\/server-control-z2.yaml/confs\/server-control-z2.yaml/g" build.yaml
 
       - name: Generated yaml
         run: |
@@ -56,24 +59,26 @@ jobs:
         with:
           python-version: '3.12'
 
-      - name: Setup esphome build env
-        run: |
-          python -m venv venv
-          source venv/bin/activate
-          pip install wheel
-          pip install esphome
-
-      - name: Build firmware
+      - name: Install ESPHome, Constrain Pydantic, and Build Firmware
         env:
           GITHUB_TOKEN: ${{ github.TOKEN }}
-        shell: bash
         run: |
-          source venv/bin/activate
+          # pip install wheel esphome==2025.7.5
+          # Create a constraint file to force a pydantic version
+          # This will be respected by the ESP-IDF's internal environment creation
+          # echo "pydantic<2.12.0" > constraints.txt
+          
+          # Export the constraint file's path as an environment variable
+          # export PIP_CONSTRAINT="${{ github.workspace }}/constraints.txt"
+
+          # Run the compile. The hidden environment will now use the correct pydantic
+          pip install wheel esphome
           esphome compile build.yaml
+
           cp .esphome/build/ecodan-heatpump/.pioenvs/ecodan-heatpump/firmware.ota.bin $PREFIX.ota.bin
           cp .esphome/build/ecodan-heatpump/.pioenvs/ecodan-heatpump/firmware.factory.bin $PREFIX.factory.bin
-          gh release upload ${{github.event.release.tag_name}} $PREFIX.ota.bin
-          gh release upload ${{github.event.release.tag_name}} $PREFIX.factory.bin
+          gh release upload --clobber ${{github.event.release.tag_name}} $PREFIX.ota.bin
+          gh release upload --clobber ${{github.event.release.tag_name}} $PREFIX.factory.bin
 
       - name: Create manifest.json for firmware
         env:
@@ -90,4 +95,5 @@ jobs:
               s/FILEOTA/$PREFIX.ota.bin/g; \
               s/FILEFACTORY/$PREFIX.factory.bin/g" json/manifest.json > $MANIFEST.json
           cat $MANIFEST.json
-          gh release upload ${{github.event.release.tag_name}} $MANIFEST.json
+          gh release upload --clobber ${{github.event.release.tag_name}} $MANIFEST.json
+

@@ -1,5 +1,6 @@
 #pragma once
 #include <string>
+#define IS_BIT_SET(value, bit) (((value) & (1U << (bit))) != 0)
 
 namespace esphome {
 namespace ecodan 
@@ -9,7 +10,7 @@ namespace ecodan
     {
         bool Initialized = false;
 
-        bool DefrostActive;
+        bool DefrostActive{false};
         bool DhwForcedActive;        
         bool BoosterActive;
         bool Booster2Active;
@@ -32,18 +33,18 @@ namespace ecodan
         float DhwTemperatureDrop;
         uint8_t MaximumFlowTemperature;
         uint8_t MinimumFlowTemperature;
-        float OutsideTemperature;
-        float HpFeedTemperature {0.0f};
-        float HpReturnTemperature {0.0f};
-        float Z1FeedTemperature;
-        float Z1ReturnTemperature;
-        float Z2FeedTemperature;
-        float Z2ReturnTemperature;
-        float MixingTankTemperature;
+        float OutsideTemperature{NAN};
+        float HpFeedTemperature{NAN};
+        float HpReturnTemperature{NAN};
+        float Z1FeedTemperature{NAN};
+        float Z1ReturnTemperature{NAN};
+        float Z2FeedTemperature{NAN};
+        float Z2ReturnTemperature{NAN};
+        float MixingTankTemperature{NAN};
         float HpRefrigerantLiquidTemperature;
         float HpRefrigerantCondensingTemperature;
         float DhwTemperature{NAN};
-        float DhwSecondaryTemperature;
+        float DhwSecondaryTemperature{NAN};
         float BoilerFlowTemperature;
         float BoilerReturnTemperature;
         uint8_t FlowRate {0};
@@ -52,6 +53,9 @@ namespace ecodan
 
         float Runtime;
         bool WaterPumpActive;
+        uint8_t PumpPWM;
+        uint8_t PumpFeedback;
+        
         bool WaterPump2Active;
         bool WaterPump3Active;
         bool ThreeWayValveActive;
@@ -59,6 +63,8 @@ namespace ecodan
         uint8_t MixingValveStatus;
         uint8_t MixingValveStep;
         uint8_t MultiZoneStatus;
+        // FTC7 has z1 mixing valve
+        uint8_t MixingValveStepZ1;
 
         // error codes
         uint8_t RefrigerantErrorCode;
@@ -72,6 +78,7 @@ namespace ecodan
         uint8_t DipSwitch4{0};
         uint8_t DipSwitch5{0};
         uint8_t DipSwitch6{0};
+        uint8_t DipSwitch7{0};
 
         // refrigerant code
         uint8_t RefrigerantCode = 255;
@@ -157,6 +164,8 @@ namespace ecodan
 
         // Efficiency
         uint8_t CompressorFrequency {0};
+        //uint8_t CompressorOperatingLevel {0};
+        bool CompressorOn = false;
         float EnergyConsumedHeating;
         float EnergyConsumedCooling;
         float EnergyDeliveredHeating;
@@ -176,6 +185,108 @@ namespace ecodan
         float RcDischargeSuperHeatTemp;
         float RcSubCoolTemp;
         uint16_t RcFanSpeedRpm;
+
+        // Configured thermostat
+        uint8_t MasterZone1 = 0x0;
+        uint8_t MasterZone2 = 0x0;
+
+        int day_of_year() const {
+            if (ControllerDateTime.tm_year < 100)
+                return -1;
+
+            return ControllerDateTime.tm_yday;
+        }
+
+        const time_t timestamp() const {
+            if (ControllerDateTime.tm_year < 100)
+                return -1;
+            struct tm dt = ControllerDateTime; 
+            dt.tm_isdst = -1; 
+            return mktime(&dt);
+        }
+
+        bool has_cooling() const {
+            // SW2-4
+            return IS_BIT_SET(DipSwitch2, 3);
+        }
+
+        bool has_mixing_tank() const {
+            // SW2-6
+            return IS_BIT_SET(DipSwitch2, 5);
+        }
+
+        bool has_independent_zone_temps() const {
+            //  SW2-7 is only valid active when SW3-6 is off
+            return has_mixing_tank() || (IS_BIT_SET(DipSwitch2, 6) && !IS_BIT_SET(DipSwitch3, 5));
+        }
+
+        bool has_2zones() const {
+            if (IS_BIT_SET(DipSwitch3, 5) && !IS_BIT_SET(DipSwitch2, 6)) // SW3-6 True, SW2-7 False
+                return true; // z1, z2 -> same flow
+            if (IS_BIT_SET(DipSwitch2, 5) && IS_BIT_SET(DipSwitch2, 6)) // SW2-6 or SW2-7 True
+                return true; // z1, z2 -> independent flows
+            
+            return false;
+        }
+
+        CONTROLLER_FLAG get_svc_flags() const
+        {
+            CONTROLLER_FLAG flag;
+            if (ProhibitDhw)
+                flag |= CONTROLLER_FLAG::PROHIBIT_DHW;
+            if (ProhibitHeatingZ1)
+                flag |= CONTROLLER_FLAG::PROHIBIT_Z1_HEATING;
+            if (ProhibitCoolingZ1)
+                flag |= CONTROLLER_FLAG::PROHIBIT_Z1_COOLING;
+            if (ProhibitHeatingZ2)
+                flag |= CONTROLLER_FLAG::PROHIBIT_Z2_HEATING;
+            if (ProhibitCoolingZ2)
+                flag |= CONTROLLER_FLAG::PROHIBIT_Z2_COOLING;
+            if (ServerControl)
+                flag |= CONTROLLER_FLAG::SERVER_CONTROL;
+
+            return flag;
+        }
+        
+        bool is_heating(Zone zone) const {
+            auto mode = zone == Zone::ZONE_1 ? HeatingCoolingMode : HeatingCoolingModeZone2;
+
+            if (mode == HpMode::HEAT_FLOW_TEMP || mode == HpMode::HEAT_ROOM_TEMP || mode == HpMode::HEAT_COMPENSATION_CURVE)
+                return true;
+            return false;
+        }
+
+        bool is_auto_adaptive_heating(Zone zone) const {
+            auto mode = zone == Zone::ZONE_1 ? HeatingCoolingMode : HeatingCoolingModeZone2;
+
+            if (mode == HpMode::HEAT_FLOW_TEMP) {
+                if (ServerControl)
+                    return zone == Zone::ZONE_1 ? !ProhibitHeatingZ1 : !ProhibitHeatingZ2;
+                return true;
+            }
+            return false;
+        }
+
+        bool is_cooling(Zone zone) const {
+            auto mode = zone == Zone::ZONE_1 ? HeatingCoolingMode : HeatingCoolingModeZone2;
+
+            if (mode == HpMode::COOL_FLOW_TEMP || mode == HpMode::COOL_ROOM_TEMP)
+                return true;
+
+            return false;
+        }
+
+        bool is_auto_adaptive_cooling(Zone zone) const {
+            auto mode = zone == Zone::ZONE_1 ? HeatingCoolingMode : HeatingCoolingModeZone2;
+
+            if (mode == HpMode::COOL_FLOW_TEMP ) {
+                if (ServerControl)
+                    return zone == Zone::ZONE_1 ? !ProhibitCoolingZ1 : !ProhibitCoolingZ2;
+                return true;
+            }
+
+            return false;
+        }
 
 /* polynomial fit for
 Temp C	specific heat (J/Kg. K)
